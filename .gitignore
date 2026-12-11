@@ -1,0 +1,9 @@
+# Reproducible numerical outputs are generated locally.
+/outputs/
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.vscode/
+.idea/
+.DS_Store
