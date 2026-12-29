@@ -28,12 +28,12 @@ HERE = Path(__file__).resolve().parents[1] / "outputs" / "Fig4"
 N = 1200
 PIXEL_PITCH = 8e-6
 WAVELENGTH = 532e-9
-GRATING_PERIOD = 32e-6
-GRATING_ANGLE = np.pi / 4
+GRATING_PERIOD = 24e-6
+GRATING_ANGLE = np.pi / 2
 WINDOW_SIZE = N * PIXEL_PITCH
 PROPAGATION_PAD_FACTOR = 2
 Z_SCAN = np.linspace(0.10, 0.50, 9)
-OUTPUT_STEM = "Fig4_straight_focus_Burch_HardCut_L32um_1200x1200"
+OUTPUT_STEM = "Fig4_straight_focus_Burch_HardCut_L24um_theta90deg_1200x1200"
 
 
 def _zero(z):
@@ -143,23 +143,32 @@ def main() -> None:
     axis, X, Y, phase, z_map, support, theory_amplitude, solver_info = (
         make_reference_phase()
     )
+    # Use the same stored phase and coordinates as the experimental CGHs.
+    # Quantization before encoding preserves their original gray levels.
+    phase_encoded = np.mod(phase, 2.0 * np.pi).astype(np.float32).astype(np.float64)
+    x_encoded = X.astype(np.float32).astype(np.float64)
+    y_encoded = Y.astype(np.float32).astype(np.float64)
     carrier = (2.0 * np.pi / GRATING_PERIOD) * (
-        X * np.cos(GRATING_ANGLE) + Y * np.sin(GRATING_ANGLE)
+        x_encoded * np.cos(GRATING_ANGLE) + y_encoded * np.sin(GRATING_ANGLE)
     )
-    cgh = 0.5 * (1.0 + theory_amplitude * np.cos(carrier - phase))
+    cgh = 0.5 * (1.0 + theory_amplitude * np.cos(carrier - phase_encoded))
     gray = np.rint(np.clip(cgh, 0.0, 1.0) * 255.0).astype(np.uint8)
 
     bmp_path = HERE / f"{OUTPUT_STEM}.bmp"
     png_path = HERE / f"{OUTPUT_STEM}.png"
     mat_path = HERE / f"{OUTPUT_STEM}.mat"
     phase_path = HERE / f"{OUTPUT_STEM}_phase_data.npz"
-    Image.fromarray(gray, mode="L").save(bmp_path)
-    Image.fromarray(gray, mode="L").save(png_path)
+    # Match the experimentally used display orientation. Phase data stay in
+    # the unrotated design frame for the numerical propagation scripts.
+    gray_display = np.rot90(gray, k=1).copy()
+    Image.fromarray(gray_display, mode="L").save(bmp_path)
+    Image.fromarray(gray_display, mode="L").save(png_path)
     savemat(
         mat_path,
         {
             "CGH": cgh.astype(np.float32),
             "gray_level": gray,
+            "gray_level_display_rot90ccw": gray_display,
             "phase_rad": np.mod(phase, 2.0 * np.pi).astype(np.float32),
             "amplitude_encoded": theory_amplitude,
             "theory_amplitude": theory_amplitude,
@@ -186,6 +195,7 @@ def main() -> None:
         theory_amplitude=theory_amplitude,
         cgh=cgh.astype(np.float32),
         gray_level=gray,
+        gray_level_display_rot90ccw=gray_display,
         wavelength_m=WAVELENGTH,
         pixel_pitch_m=PIXEL_PITCH,
         window_size_m=WINDOW_SIZE,

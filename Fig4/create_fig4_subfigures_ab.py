@@ -29,8 +29,8 @@ import self_accelerating_phase as theory
 
 HERE = Path(__file__).resolve().parents[1] / "outputs" / "Fig4"
 OUTPUT_DIR = HERE / "manuscript_current_design"
-STRAIGHT_DATA = HERE / "Fig4_straight_focus_Burch_HardCut_L32um_1200x1200_phase_data.npz"
-ACCEL_DATA = HERE / "Fig4_inverse_Burch_HardCut_L32um_1200x1200_phase_data.npz"
+STRAIGHT_DATA = HERE / "Fig4_straight_focus_Burch_HardCut_L24um_theta90deg_1200x1200_phase_data.npz"
+ACCEL_DATA = HERE / "Fig4_inverse_Burch_HardCut_L24um_theta90deg_1200x1200_phase_data.npz"
 DATASETS = (
     ("Straight", STRAIGHT_DATA),
     ("Self-accelerating", ACCEL_DATA),

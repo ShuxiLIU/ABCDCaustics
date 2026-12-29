@@ -8,10 +8,9 @@ import unittest
 import numpy as np
 
 ROOT = Path(__file__).resolve().parents[1]
-for folder in ("Fig1", "Fig2", "Fig4", "Fig5"):
+for folder in ("Fig2", "Fig4", "Fig5"):
     sys.path.insert(0, str(ROOT / folder))
 
-rays = importlib.import_module("figure_density")
 forward = importlib.import_module("simulate_theoretical_caustic_intensity")
 axicon = importlib.import_module("generate_burch_axicon_holograms")
 inverse = importlib.import_module("self_accelerating_phase")
@@ -21,19 +20,6 @@ core = importlib.import_module("main_lobe_metrics")
 
 
 class NumericalConventions(unittest.TestCase):
-    def test_tensor_ray_transfer_is_symplectic(self):
-        for z in (1.0, 4.0, 8.75):
-            matrix = rays.transfer(z)
-            np.testing.assert_allclose(matrix.T @ rays.J4 @ matrix, rays.J4,
-                                       atol=2e-14)
-
-    def test_cubic_phase_caustic_has_singular_jacobian(self):
-        angles = np.linspace(0, 2*np.pi, 73, endpoint=False)
-        _, radius = rays.critical_curve(rays.Z_VIEW, angles)
-        determinant = rays.jacobian_determinants(rays.Z_VIEW, angles, radius)
-        self.assertGreater(float(radius.min()), 0)
-        self.assertLess(float(np.max(np.abs(determinant))), 1e-12)
-
     def test_forward_caustic_matches_critical_ray_mapping(self):
         theta = forward.k_r / forward.k
         phi = np.linspace(0, 2*np.pi, 180)

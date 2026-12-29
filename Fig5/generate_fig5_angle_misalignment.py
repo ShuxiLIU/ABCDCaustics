@@ -24,7 +24,7 @@ from main_lobe_metrics import (MainLobeAnalyzer, diagnostic_cases, method_metada
 ROOT = Path(__file__).resolve().parents[1]
 FIG4 = ROOT / "outputs" / "Fig4"
 OUT = ROOT / "outputs" / "Fig5" / "angle_misalignment"
-SOURCE = FIG4 / "Fig4_straight_focus_Burch_HardCut_L32um_1200x1200_phase_data.npz"
+SOURCE = FIG4 / "Fig4_straight_focus_Burch_HardCut_L24um_theta90deg_1200x1200_phase_data.npz"
 ANGLES_DEG = (0.0, 0.1, 0.2, 0.5, 1.0, 2.0, 5.0, 10.0)
 IMAGE_Z_CM = (10, 20, 30, 40, 50)
 METRIC_Z_CM = tuple(range(10, 51, 1))
