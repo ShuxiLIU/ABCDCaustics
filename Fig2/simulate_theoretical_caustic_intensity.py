@@ -166,8 +166,10 @@ def main():
         export_phase_profiles()
 
     print("Initializing the input field and propagating to the lens...")
-    # The physical pupil is a Gaussian amplitude exp[-(r/4 mm)^2] clipped
-    # to the central L_view square. Padding adds empty propagation space.
+    # Model the incident beam with a Gaussian field envelope exp[-(r/w)^2],
+    # where w = 4 mm is the 1/e field radius. The 8 mm square clips the beam.
+    # This envelope weights the simulated field only. The axicon CGH uses
+    # uniform Burch amplitude (A = 1) without Gaussian compensation.
     physical_mask = (np.abs(X) < L_view / 2) & (np.abs(Y) < L_view / 2)
     aperture = np.zeros_like(R)
     aperture[physical_mask] = np.exp(-(R[physical_mask] / 4)**2)

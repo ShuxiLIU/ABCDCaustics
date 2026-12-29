@@ -120,6 +120,8 @@ def main() -> None:
     x, y = np.meshgrid(coordinate, coordinate)
     radius = np.hypot(x, y)
     phase = -KR_OVER_K * (2 * np.pi / WAVELENGTH) * radius
+    # A = 1 sets uniform fringe contrast. The Gaussian illumination used in
+    # the diffraction simulation is neither encoded nor compensated here.
     amplitude = np.ones_like(radius)
     name = "Fig2_axicon_Burch_A1_L32um_1000x1000"
     intensity, metrics = save_candidate(name, amplitude, phase, phase, x, y, amplitude)

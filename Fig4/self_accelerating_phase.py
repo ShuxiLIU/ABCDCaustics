@@ -12,9 +12,8 @@ and each z is mapped to an ellipse on the input plane:
 
     ((x0 - P(z)) / B(z))**2 + ((y0 - Q(z)) / z)**2 = C(z).
 
-The cone angle sqrt(C) is fixed at 5.5 mrad. The source ellipse family extends
-slightly beyond the target interval to provide an outer guard band; illumination
-is tapered to zero only across that guard band.
+The cone half-angle sqrt(C) is fixed at 5.5 mrad. The input amplitude is
+one on the ellipses mapped to 5–50 cm and zero outside that hard aperture.
 """
 
 from pathlib import Path
@@ -35,22 +34,20 @@ k = 2.0 * np.pi / wavelength
 f = 0.10
 lens_z = 0.05
 
-z_min = 0.05
+z_min = lens_z
 z_max = 0.50
-aperture_z_max = 0.52
-outer_guard_width = aperture_z_max - z_max
-z_planes = [0.1, 0.20, 0.3, 0.4, 0.5]
-diagnostic_z_planes = [0.1, 0.3, 0.5]
+z_planes = (0.10, 0.30, 0.50)
+diagnostic_z_planes = z_planes
 diagnostic_z_band_half_width = 0.02
 
-N = 1024
-window_size = 8.0e-3
-dx = window_size / N
-propagation_pad_factor = 1
+# Match the Fig. 4 CGH grid. Zero padding enlarges only the FFT domain.
+N = 1200
+dx = 8.0e-6
+window_size = N * dx
+propagation_pad_factor = 4
 
 z_root_samples = 941
 
-nesting_margin = 1.1
 sqrtC_fixed = 5.5e-3
 
 output_dir = str(Path(__file__).resolve().parents[1] / "outputs" / "Fig4")
@@ -100,8 +97,8 @@ def Q_center(z):
 # -----------------------------------------------------------------------------
 # Fixed cone angle C
 # -----------------------------------------------------------------------------
-_guard_grid = np.linspace(z_min, aperture_z_max, 4000)
-sqrtC_samples = np.full_like(_guard_grid, sqrtC_fixed)
+_design_grid = np.linspace(z_min, z_max, 4000)
+sqrtC_samples = np.full_like(_design_grid, sqrtC_fixed)
 
 
 def sqrtC(z):
@@ -280,14 +277,17 @@ def invert_z_on_input_grid(X, Y, z_samples):
     return z_map
 
 
-def make_input_field():
-    x = (np.arange(N) - N / 2) * dx
-    y = (np.arange(N) - N / 2) * dx
-    X, Y = np.meshgrid(x, y, indexing="xy")
+def centered_axis(n, spacing):
+    """Place pixel centers symmetrically about the optical axis."""
+    return (np.arange(n) - (n - 1) / 2) * spacing
 
-    # Keep the same approximately 0.5 mm z sampling while extending the
-    # source-ellipse family beyond the target interval.
-    z_samples = np.linspace(z_min, aperture_z_max, z_root_samples)
+
+def make_input_field():
+    axis = centered_axis(N, dx)
+    X, Y = np.meshgrid(axis, axis, indexing="xy")
+
+    # Keep only pixels where Eq. (15) has a root in the design interval of Eq. (17).
+    z_samples = np.linspace(z_min, z_max, z_root_samples)
     z_map = invert_z_on_input_grid(X, Y, z_samples)
     aperture = np.isfinite(z_map)
 
@@ -300,15 +300,7 @@ def make_input_field():
 
     phase, phase_info = reconstruct_phase_poisson(px, py, aperture, dx)
 
-    # Keep unit amplitude throughout the target interval. Across the extra
-    # outer guard band, apply a raised-cosine taper to soften the aperture edge.
-    amplitude = np.zeros_like(z_map, dtype=float)
-    target_region = aperture & (z_map <= z_max)
-    amplitude[target_region] = 1.0
-    guard_region = aperture & (z_map > z_max)
-    guard_fraction = np.clip(
-        (z_map[guard_region] - z_max) / outer_guard_width, 0.0, 1.0)
-    amplitude[guard_region] = 0.5 * (1.0 + np.cos(np.pi * guard_fraction))
+    amplitude = aperture.astype(float)
 
     return X, Y, amplitude * np.exp(
         1j * np.mod(phase, 2.0 * np.pi)), phase, z_map, phase_info
@@ -323,16 +315,11 @@ def make_input_field():
 _H_FACTOR_CACHE = {}
 
 
-def centered_axis(n, spacing):
-    return (np.arange(n) - n / 2) * spacing
-
-
 def frequency_factor(n, spacing):
     key = (n, float(spacing))
     if key not in _H_FACTOR_CACHE:
-        fx = np.fft.fftfreq(n, d=spacing)
-        FX, FY = np.meshgrid(fx, fx, indexing="xy")
-        _H_FACTOR_CACHE[key] = FX**2 + FY**2
+        freq_sq = np.fft.fftfreq(n, d=spacing)**2
+        _H_FACTOR_CACHE[key] = freq_sq[:, None] + freq_sq[None, :]
     return _H_FACTOR_CACHE[key]
 
 
@@ -365,13 +352,13 @@ def propagate_system(U0, z_abs, X=None):
     U_work = center_pad(U0, propagation_pad_factor)
     n_work = U_work.shape[0]
     x_work = centered_axis(n_work, dx)
-    X_work, _ = np.meshgrid(x_work, x_work, indexing="xy")
 
     if z_abs <= lens_z:
         U_out = propagate_fft_fresnel(U_work, z_abs)
     else:
         U_lens_front = propagate_fft_fresnel(U_work, lens_z)
-        lens_phase = np.exp(-1j * k * X_work**2 / (2.0 * f))
+        # The cylindrical lens has the same x-dependent phase in every row.
+        lens_phase = np.exp(-1j * k * x_work**2 / (2.0 * f))
         U_out = propagate_fft_fresnel(U_lens_front * lens_phase,
                                       z_abs - lens_z)
 
@@ -390,7 +377,7 @@ def save_phase_figure(X, Y, U0, z_map):
     ]
 
     fig, axes = plt.subplots(1, 3, figsize=(15, 4.5), constrained_layout=True)
-    im0 = axes[0].imshow(np.abs(U0)**2,
+    im0 = axes[0].imshow(np.abs(U0),
                          extent=extent,
                          origin="lower",
                          cmap="gray")
@@ -399,10 +386,11 @@ def save_phase_figure(X, Y, U0, z_map):
     axes[0].set_ylabel("y0 (mm)")
     fig.colorbar(im0, ax=axes[0], fraction=0.046)
 
-    im1 = axes[1].imshow(np.angle(U0),
+    wrapped = np.ma.masked_where(~np.isfinite(z_map), np.mod(np.angle(U0), 2.0 * np.pi))
+    im1 = axes[1].imshow(wrapped,
                          extent=extent,
                          origin="lower",
-                         cmap="twilight")
+                         cmap="twilight", vmin=0.0, vmax=2.0 * np.pi)
     axes[1].set_title("Input phase modulo 2pi")
     axes[1].set_xlabel("x0 (mm)")
     axes[1].set_ylabel("y0 (mm)")
@@ -435,14 +423,14 @@ def save_propagation_figure(X, Y, U0):
     for ax, z in zip(axes, z_planes):
         Uz = propagate_system(U0, z, X)
         I = np.abs(Uz)**2
-        vmax = np.percentile(I, 99.7)
-        ax.imshow(I,
+        # As in Fig. 4(b), each transverse plane has its own intensity scale.
+        ax.imshow(I / I.max(),
                   extent=extent,
                   origin="lower",
                   cmap="hot",
                   vmin=0.0,
-                  vmax=vmax)
-        ax.plot(F(z) * 1e3, G(z) * 1e3, "wo", ms=4, mec="k", mew=0.5)
+                  vmax=1.0)
+        ax.plot(F(z) * 1e3, G(z) * 1e3, "wo", ms=7, mfc="none", mew=0.6)
         ax.set_title(f"z = {z:.2f} m")
         ax.set_xlabel("x (mm)")
         lim = 4
@@ -571,13 +559,13 @@ def save_data(X, Y, U0, phase, z_map, phase_info):
         propagation_window_size=propagation_pad_factor * window_size,
         z_min=z_min,
         z_max=z_max,
-        aperture_z_max=aperture_z_max,
-        outer_guard_width=outer_guard_width,
-        aperture_taper="raised_cosine_outer_guard",
+        aperture_z_max=z_max,
+        outer_guard_width=0.0,
+        aperture_taper="none",
         sqrtC_fixed=sqrtC_fixed,
         sqrtC_min_value=sqrtC(z_min),
         sqrtC_max_value=sqrtC(z_max),
-        sqrtC_z_grid=_guard_grid,
+        sqrtC_z_grid=_design_grid,
         sqrtC_samples=sqrtC_samples,
         C_min_value=C(z_min),
         C_max_value=C(z_max),
@@ -602,21 +590,22 @@ def main():
             "This example is configured for target planes after the lens.")
 
     min_support_step = verify_nonintersecting_family(
-        np.linspace(z_min, aperture_z_max, 941),
+        np.linspace(z_min, z_max, z_root_samples),
         np.linspace(0.0, 2.0 * np.pi, 1440, endpoint=False))
 
     print("sqrt(C): "
           f"{sqrtC(z_min):.6g} at z_min -> {sqrtC(z_max):.6g} at z_max "
           "(fixed)")
-    print(f"target interval: [{z_min:.3f}, {z_max:.3f}] m; "
-          f"source aperture extends to {aperture_z_max:.3f} m with "
-          f"{outer_guard_width*1e3:.1f} mm outer guard taper")
+    print(f"hard aperture: unit amplitude for z in [{z_min:.3f}, {z_max:.3f}] m, "
+          "zero outside")
+    print(f"input grid: {N} x {N}, pitch={dx*1e6:g} um, "
+          f"window={window_size*1e3:.1f} mm")
     print("inner ellipse semi-axes at z_min: "
           f"ax={Bx(z_min) * sqrtC(z_min) * 1e3:.3f} mm, "
           f"ay={z_min * sqrtC(z_min) * 1e3:.3f} mm")
-    print("outer ellipse semi-axes at aperture_z_max: "
-          f"ax={Bx(aperture_z_max) * sqrtC(aperture_z_max) * 1e3:.3f} mm, "
-          f"ay={aperture_z_max * sqrtC(aperture_z_max) * 1e3:.3f} mm")
+    print("outer ellipse semi-axes at z_max: "
+          f"ax={Bx(z_max) * sqrtC(z_max) * 1e3:.3f} mm, "
+          f"ay={z_max * sqrtC(z_max) * 1e3:.3f} mm")
     print("propagation grid: "
           f"{propagation_pad_factor * N} x {propagation_pad_factor * N}, "
           f"window={propagation_pad_factor * window_size * 1e3:.1f} mm")
@@ -633,6 +622,7 @@ def main():
         f"edges={phase_info['horizontal_edges'] + phase_info['vertical_edges']}, "
         f"iterations={phase_info['solver_iterations']}, "
         f"residual={phase_info['residual_norm']:.3e}, "
+        f"phase-difference RMS={phase_info['phase_difference_rms_rad']:.3e} rad, "
         f"istop={phase_info['solver_istop']}")
     data_path = save_data(X, Y, U0, phase, z_map, phase_info)
     phase_path = save_phase_figure(X, Y, U0, z_map)

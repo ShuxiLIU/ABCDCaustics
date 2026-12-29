@@ -4,6 +4,7 @@ import importlib
 from pathlib import Path
 import sys
 import unittest
+from unittest.mock import patch
 
 import numpy as np
 
@@ -43,6 +44,24 @@ class NumericalConventions(unittest.TestCase):
         np.testing.assert_allclose(found[0], z, atol=2e-6, rtol=0)
         self.assertGreater(inverse.verify_nonintersecting_family(
             np.linspace(0.05, 0.5, 101), np.linspace(0, 2*np.pi, 180)), 0)
+
+    def test_fig4_standalone_grid_and_hard_aperture(self):
+        axis = inverse.centered_axis(inverse.N, inverse.dx)
+        np.testing.assert_allclose(axis, (np.arange(1200) - 599.5) * 8e-6, atol=1e-15)
+        self.assertEqual((inverse.z_min, inverse.z_max), (0.05, 0.50))
+
+        # Sample the same 9.6 mm window more coarsely for a small phase solve.
+        with patch.multiple(inverse, N=120, dx=80e-6):
+            x, y, field, _, z_map, _ = inverse.make_input_field()
+
+        def inside_ellipse(z):
+            a = inverse.Bx(z) * inverse.sqrtC(z)
+            b = z * inverse.sqrtC(z)
+            return ((x - inverse.P_center(z)) / a)**2 + ((y - inverse.Q_center(z)) / b)**2 <= 1
+
+        support = inside_ellipse(0.50) & ~inside_ellipse(0.05)
+        np.testing.assert_array_equal(np.isfinite(z_map), support)
+        np.testing.assert_allclose(np.abs(field), support.astype(float), atol=1e-15)
 
     def test_phase_integration_against_known_quadratic(self):
         axis = np.linspace(-1e-3, 1e-3, 25)
